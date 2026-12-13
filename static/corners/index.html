@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corners</title>
+<!-- Comic Relief by Jeff Davis, SIL Open Font License 1.1, served by Google Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comic+Relief:wght@400;700&display=swap">
+<style>
+* { box-sizing: border-box; }
+/* The site is only black and white; night mode (the "night" class) swaps them. The comic art keeps its colours. */
+:root { --paper: #fff; --ink: #000; }
+:root.night { --paper: #000; --ink: #fff; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink);
+             font-family: "Comic Relief", "Comic Sans MS", cursive; }
+
+/* The whole book is one big layer; comic.js moves and scales it to "zoom" onto a panel or page. */
+#viewport { position: fixed; inset: 0; overflow: hidden; }
+/* 3 pages per row, so "All pages" shows the whole book at once */
+#book { position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 160px; padding: 80px; width: 3180px; transform-origin: 0 0;
+        transition: transform 1s cubic-bezier(.65, 0, .35, 1); user-select: none; }
+
+.page { width: 900px; flex: none; background: var(--paper); border: 3px solid var(--ink); padding: 30px; display: grid;
+        grid-template-columns: 1fr 1fr; gap: 16px; align-content: start; }
+/* The title is part of panel 1's sky, so it stays when you zoom into that panel. */
+.ptitle { font-size: 50px; font-weight: 700; letter-spacing: .3em; fill: #e9eef6; }
+
+.panel { position: relative; height: 309px; overflow: hidden; border: 4px solid var(--ink); background: #0b1026; cursor: pointer;
+         transition: opacity .6s; }
+.panel svg { display: block; width: 100%; height: 100%; }
+.panel.w { grid-column: span 2; }
+.panel.t { grid-row: span 2; height: 634px; }
+.panel.f { grid-column: span 2; height: 1155px; }
+/* Panel zoom: only the active panel stands out. */
+#book.zoomed .panel:not(.active) { opacity: 0; }
+#book.zoomed .page { border-color: transparent; }
+/* The last page is one full panel: its own border is enough. */
+.page:last-child { border-color: transparent; }
+/* Page zoom: the other pages fade away. */
+#book:not(.overview) .page:not(.active) { opacity: 0; }
+.page { transition: opacity .6s, border-color .6s; }
+#book.overview .page { cursor: zoom-in; }
+#book.overview .page.active { outline: 12px solid var(--ink); outline-offset: 14px; }
+
+/* Speech balloons: rounded boxes. comic.js draws the outline and tail as one SVG path and moves the box so the tail
+   tip sits on the speaker. */
+.bubble { position: absolute; width: max-content; max-width: 40%; padding: .35em .8em; color: var(--ink); font-size: 16px;
+          font-weight: 700; line-height: 1.2; text-align: center; isolation: isolate; }
+.bubble svg { position: absolute; left: 0; top: 0; z-index: -1; overflow: visible; }
+.bubble path { fill: var(--paper); stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+.sfx { position: absolute; font-size: 38px; font-weight: 700; color: var(--paper); -webkit-text-stroke: 2px var(--ink);
+       paint-order: stroke fill; transform: rotate(-6deg); }
+.snd { position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; border: 2px solid var(--ink);
+       border-radius: 50%; width: 40px; height: 40px; background: var(--paper); color: var(--ink); cursor: pointer; }
+
+/* Panel 1: the eyes glance around and blink (comic.js picks random moments). */
+.eye { transform-box: fill-box; transform-origin: center; transition: transform .07s; }
+.blink .eye { transform: scaleY(.12); }
+.pupil { transition: transform .5s ease-in-out; }
+
+/* Panel 8: the tower. Square stands still on the ground. Circle sits on Square's flat top; Triangle stands on round
+   Circle, stretches toward the moon and leans, which pushes Circle the other way; Triangle tips over and Circle rolls
+   off the edge. Restarted by comic.js each time the panel comes into view. Every keyframe uses the same transform
+   functions so the browser interpolates them smoothly. */
+.a7 > g { transform-box: fill-box; transform-origin: 50% 100%; }
+.a7-cir { transform-origin: 50% 50% !important; } /* rolls around its centre */
+.a7 { animation: a7-all 7s infinite; }
+.a7-cir { animation: a7-cir 7s infinite ease-in-out; }
+.a7-tri { animation: a7-tri 7s infinite ease-in-out; }
+/* The tower panel repaints every frame, so it gets its own layer and does not make the browser redraw the whole book. */
+.panel[data-n="8"] svg { will-change: transform; }
+/* Timing per movement: jumps rise fast and slow at the top (ease-out), then fall faster (ease-in, like gravity);
+   rocking is ease-in-out; rolling on the grass slows down at the end. */
+@keyframes a7-all { 0%, 88% { opacity: 1 } 96%, 100% { opacity: 0 } }
+@keyframes a7-cir {
+  0%       { transform: translate(-130px, 100px) rotate(0) }
+  8.00% { transform: translate(-130.0px, 100.0px) rotate(0); animation-timing-function: linear }
+  9.50% { transform: translate(-113.8px, 39.4px) rotate(0); animation-timing-function: linear }
+  11.00% { transform: translate(-97.5px, -7.5px) rotate(0); animation-timing-function: linear }
+  12.50% { transform: translate(-81.2px, -40.6px) rotate(0); animation-timing-function: linear }
+  14.00% { transform: translate(-65.0px, -60.0px) rotate(0); animation-timing-function: linear }
+  15.50% { transform: translate(-48.8px, -65.6px) rotate(0); animation-timing-function: linear }
+  17.00% { transform: translate(-32.5px, -57.5px) rotate(0); animation-timing-function: linear }
+  18.50% { transform: translate(-16.2px, -35.6px) rotate(0); animation-timing-function: linear }
+  20.00% { transform: translate(-0.0px, 0.0px) rotate(0); animation-timing-function: linear }
+  42%      { transform: translate(0, 0) rotate(0); animation-timing-function: ease-in-out }
+  48%      { transform: translate(-4px, 0) rotate(-6deg); animation-timing-function: ease-in-out }
+  53%      { transform: translate(2px, 0) rotate(3deg); animation-timing-function: ease-in-out }
+  58%      { transform: translate(-8px, 0) rotate(-12deg); animation-timing-function: ease-in }
+  70%      { transform: translate(-52px, 4px) rotate(-70deg); animation-timing-function: ease-in }
+  77%      { transform: translate(-100px, 100px) rotate(-150deg); animation-timing-function: ease-out }
+  86%, 100% { transform: translate(-140px, 100px) rotate(-200deg) } }
+@keyframes a7-tri {
+  0%       { transform: translate(130px, 200px) rotate(0) scaleY(1) }
+  24.00% { transform: translate(130.0px, 200.0px) rotate(0) scaleY(1); animation-timing-function: linear }
+  25.50% { transform: translate(113.8px, 118.1px) rotate(0) scaleY(1); animation-timing-function: linear }
+  27.00% { transform: translate(97.5px, 52.5px) rotate(0) scaleY(1); animation-timing-function: linear }
+  28.50% { transform: translate(81.2px, 3.1px) rotate(0) scaleY(1); animation-timing-function: linear }
+  30.00% { transform: translate(65.0px, -30.0px) rotate(0) scaleY(1); animation-timing-function: linear }
+  31.50% { transform: translate(48.8px, -46.9px) rotate(0) scaleY(1); animation-timing-function: linear }
+  33.00% { transform: translate(32.5px, -47.5px) rotate(0) scaleY(1); animation-timing-function: linear }
+  34.50% { transform: translate(16.2px, -31.9px) rotate(0) scaleY(1); animation-timing-function: linear }
+  36.00% { transform: translate(0.0px, 0.0px) rotate(0) scaleY(1); animation-timing-function: linear }
+  42%      { transform: translate(0, 0) rotate(0) scaleY(1.25); animation-timing-function: ease-in-out }
+  48%      { transform: translate(0, 0) rotate(6deg) scaleY(1.25); animation-timing-function: ease-in-out }
+  53%      { transform: translate(0, 0) rotate(-3deg) scaleY(1.2); animation-timing-function: ease-in-out }
+  58%      { transform: translate(0, 0) rotate(12deg) scaleY(1.25); animation-timing-function: ease-in }
+  80%, 100% { transform: translate(110px, 170px) rotate(110deg) scaleY(1) } }
+
+/* The eyes act too: Circle and Triangle look at the tower before jumping, up at the moon while climbing and
+   stretching, and down in panic when they fall; Square looks up at them and then after rolling Circle. */
+.a7 .pupil { transition: none; animation: 7s infinite ease-in-out; }
+.a7-sq .pupil  { animation-name: a7-eye-sq; }
+.a7-cir .pupil { animation-name: a7-eye-cir; }
+.a7-tri .pupil { animation-name: a7-eye-tri; }
+@keyframes a7-eye-sq  { 0%, 6% { transform: translate(-4px, 4px) } 10%, 22% { transform: translate(-3px, 0) } 26%, 34% { transform: translate(3px, 0) }
+                        40%, 47% { transform: none } 50% { transform: translate(-3px, 1px) } 54% { transform: translate(3px, 1px) }
+                        60%, 66% { transform: none } 72%, 90% { transform: translate(-5px, 4px) } 100% { transform: translate(-4px, 4px) } }
+@keyframes a7-eye-cir { 0%, 6% { transform: translate(4px, 4px) } 11%, 44% { transform: none } 48%, 56% { transform: translate(0, 7px) }
+                        60%, 92% { transform: translate(0, 8px) } 100% { transform: translate(4px, 4px) } }
+@keyframes a7-eye-tri { 0%, 22% { transform: translate(-3px, 3px) } 26%, 56% { transform: none } 60%, 92% { transform: translate(2px, 5px) }
+                        100% { transform: translate(-3px, 3px) } }
+
+#bar { position: fixed; left: 0; right: 0; bottom: 0; height: 56px; display: flex; align-items: center; justify-content: safe center;
+       overflow-x: auto; overflow-y: hidden;
+       gap: 6px; background: var(--paper); border-top: 2px solid var(--ink); transition: transform .3s; z-index: 2; }
+/* While reading, the bar slides away; it comes back when the mouse goes to the bottom edge. */
+body.reading #bar { transform: translateY(100%); }
+#jump { display: flex; gap: 3px; }
+@media (max-width: 1100px) { #jump button { min-width: 24px !important; padding: 0 3px !important; font-size: 12px !important; } }
+#bar button { flex: none; min-width: 32px; height: 32px; padding: 0 9px; white-space: nowrap; border: 2px solid var(--ink); border-radius: 6px;
+              background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+#bar button svg { display: block; margin: auto; }
+#bar button.on { background: var(--ink); color: var(--paper); }
+.seg { display: flex; gap: 2px; margin-left: 10px; }
+
+/* About dialog (info button) */
+#about { width: min(680px, 92vw); max-height: 85vh; overflow-y: auto; padding: 0 32px 16px; border: 3px solid var(--ink);
+         border-radius: 10px; background: var(--paper); color: var(--ink); font-size: 15px; line-height: 1.55; }
+#about { scrollbar-color: var(--ink) var(--paper); } /* black and white scrollbar, swaps in night mode */
+#about::backdrop { background: rgba(0, 0, 0, .6); }
+:root[lang="en"] #about [lang="tr"], :root[lang="tr"] #about [lang="en"] { display: none; }
+#about h3 { margin: 24px 0 6px; font-size: 17px; }
+#about p { margin: 0 0 12px; }
+#about ul { margin: 0 0 12px; padding-left: 20px; }
+#about li { margin-bottom: 6px; }
+#about .refs { font-size: 13px; list-style: none; padding-left: 0; }
+#about .refs li { padding-left: 2em; text-indent: -2em; overflow-wrap: anywhere; } /* APA hanging indent */
+#close { position: sticky; top: 10px; float: right; margin: 10px -18px 0 0; z-index: 1; width: 30px; height: 30px; border: 2px solid var(--ink); border-radius: 6px;
+         background: var(--paper); color: var(--ink); font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<main id="viewport"><div id="book"></div></main>
+<nav id="bar">
+  <button id="prev" data-a="ui_prev">◀</button>
+  <div id="jump"></div>
+  <button id="next" data-a="ui_next">▶</button>
+  <span class="seg"><button id="m-panel" data-k="ui_panel"></button><button id="m-page" data-k="ui_page"></button><button id="m-book" data-k="ui_book"></button></span>
+  <button id="lang"></button>
+  <button id="theme" data-a="ui_theme"></button>
+  <button id="info" data-a="ui_info"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 11v6"/><circle cx="12" cy="7.2" r=".6" fill="currentColor"/></svg></button>
+  <button id="full" data-a="ui_full"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg></button>
+</nav>
+<dialog id="about">
+  <button id="close" data-a="ui_close">✕</button>
+<div lang="en">
+<h3>The story</h3>
+<p>The story uses ideas from Lacan, Stoicism and the myth of Narcissus.</p>
+<p>Lacan describes desire as arising from a fundamental lack within us that no particular object can permanently fill. Our desires are also shaped by what others want (Lacan, 1966/2006). Triangle represents this idea. It first desires the flower, but after seeing Circle pursue the moon, it adopts Circle's desire. Its three vertices represent Lacan's three registers, the Real, the Symbolic and the Imaginary (Evans, 1996).</p>
+<p>Circle represents narcissism through the myth of Narcissus, who falls in love with his own reflection (Ovid, ca. 8 C.E./2004, 3.339–510). Circle sees itself in the moon and becomes obsessed with its own image. Its curved shape allows it to roll without ever settling, reflecting its endless pursuit of itself.</p>
+<p>Stoicism teaches us to distinguish between what we control and what we cannot (Epictetus, ca. 125 C.E./1928, Ench. 1). Its four virtues are wisdom, courage, justice and temperance (Diogenes Laërtius, ca. 3rd century C.E./1925, 7.92). Square's four vertices represent these virtues. Square understands that it cannot control whether it reaches the moon. Instead, it focuses on its own actions, carries the others and remains composed when the tower falls.</p>
+
+<h3>Use of AI</h3>
+<p>Yigithan Guven created the shape representations and the general feel of the comic and made all creative decisions. The story was written together with Claude (Anthropic, 2026a). Claude offered sample stories and dialogue, and the author chose, edited and changed them. The reading of Circle through the myth of Narcissus was suggested by Claude. The code, the drawings and the Turkish translation were produced by Claude in Claude Code (Anthropic, 2026b) from the author's directions and corrections. The story explanation above was written by ChatGPT (OpenAI, 2026) from the author's draft explanations, and the citations were added afterwards. The author reviewed every result and is responsible for the final content.</p>
+
+<h3>Tools</h3>
+<p>Claude Opus 5.5 in Claude Code, ChatGPT, HTML, CSS, JavaScript and SVG, the Web Audio API, the Comic Relief typeface (SIL Open Font License 1.1) and Python's http.server for local testing.</p>
+
+<h3>References</h3>
+<ul class="refs">
+<li>Anthropic. (2026a). <i>Claude</i> (Opus 5.5 version) [Large language model]. https://claude.ai</li>
+<li>Anthropic. (2026b). <i>Claude Code</i> (Desktop version) [Computer software]. https://claude.com/claude-code</li>
+<li>Davis, J. (2025). <i>Comic Relief</i> [Typeface]. Google Fonts. https://fonts.google.com/specimen/Comic+Relief</li>
+<li>Diogenes Laërtius. (1925). <i>Lives of eminent philosophers</i> (R. D. Hicks, Trans.; Vol. 2). Harvard University Press. (Original work published ca. 3rd century C.E.)</li>
+<li>Epictetus. (1928). The Encheiridion. In W. A. Oldfather (Trans.), <i>Discourses, books 3–4. Fragments. The Encheiridion</i> (pp. 479–537). Harvard University Press. (Original work published ca. 125 C.E.)</li>
+<li>Evans, D. (1996). <i>An introductory dictionary of Lacanian psychoanalysis</i>. Routledge.</li>
+<li>Lacan, J. (2006). The subversion of the subject and the dialectic of desire in the Freudian unconscious. In <i>Écrits: The first complete edition in English</i> (B. Fink, Trans.; pp. 671–702). W. W. Norton. (Original work published 1966)</li>
+<li>OpenAI. (2026). <i>ChatGPT</i> [Large language model]. https://chatgpt.com</li>
+<li>Ovid. (2004). <i>Metamorphoses</i> (D. Raeburn, Trans.). Penguin. (Original work published ca. 8 C.E.)</li>
+</ul>
+</div>
+<div lang="tr">
+<h3>Hikâye</h3>
+<p>Hikâye Lacan'ın, Stoacılığın ve Narkissos mitinin fikirlerini kullanır.</p>
+<p>Lacan arzuyu, içimizde hiçbir nesnenin kalıcı olarak dolduramayacağı temel bir eksiklikten doğan bir şey olarak tanımlar. Arzularımızı başkalarının ne istediği de şekillendirir (Lacan, 1966/2006). Üçgen bu fikri temsil eder. Önce çiçeği ister, ama Daire'nin ayın peşine düştüğünü görünce Daire'nin arzusunu benimser. Üç köşesi Lacan'ın üç düzlemini, Gerçek'i, Simgesel'i ve İmgesel'i temsil eder (Evans, 1996).</p>
+<p>Daire, kendi yansımasına âşık olan Narkissos'un miti üzerinden narsisizmi temsil eder (Ovid, ca. 8 C.E./2004, 3.339–510). Daire ayda kendini görür ve kendi görüntüsüne takılır. Yuvarlak şekli hiç durmadan yuvarlanmasını sağlar, bu da kendi peşindeki bitmeyen koşusunu yansıtır.</p>
+<p>Stoacılık bize kontrol edebildiklerimizle edemediklerimizi ayırt etmeyi öğretir (Epictetus, ca. 125 C.E./1928, Ench. 1). Dört erdemi bilgelik, cesaret, adalet ve ölçülülüktür (Diogenes Laërtius, ca. 3rd century C.E./1925, 7.92). Kare'nin dört köşesi bu erdemleri temsil eder. Kare aya ulaşıp ulaşamayacağını kontrol edemeyeceğini bilir. Bunun yerine kendi davranışlarına odaklanır, diğerlerini taşır ve kule yıkıldığında sakin kalır.</p>
+
+<h3>Yapay zekâ kullanımı</h3>
+<p>Şekillerin temsillerini ve çizgi romanın genel havasını Yigithan Guven oluşturdu ve bütün yaratıcı kararları verdi. Hikâye Claude (Anthropic, 2026a) ile birlikte yazıldı. Claude örnek hikâyeler ve konuşmalar önerdi, yazar bunları seçti, düzenledi ve değiştirdi. Daire'nin Narkissos miti üzerinden okunması Claude'un önerisidir. Kod, çizimler ve Türkçe çeviri, yazarın yönlendirmeleri ve düzeltmeleriyle Claude Code'da (Anthropic, 2026b) Claude tarafından üretildi. Yukarıdaki hikâye açıklaması, yazarın taslak açıklamalarından ChatGPT (OpenAI, 2026) tarafından yazıldı, atıflar sonradan eklendi. Yazar bütün sonuçları gözden geçirdi ve son içerikten sorumludur.</p>
+
+<h3>Kullanılan araçlar</h3>
+<p>Claude Code içinde Claude Opus 5.5, ChatGPT, HTML, CSS, JavaScript ve SVG, Web Audio API, Comic Relief yazı tipi (SIL Open Font License 1.1) ve yerel test için Python http.server.</p>
+
+<h3>Kaynakça</h3>
+<ul class="refs">
+<li>Anthropic. (2026a). <i>Claude</i> (Opus 5.5 version) [Large language model]. https://claude.ai</li>
+<li>Anthropic. (2026b). <i>Claude Code</i> (Desktop version) [Computer software]. https://claude.com/claude-code</li>
+<li>Davis, J. (2025). <i>Comic Relief</i> [Typeface]. Google Fonts. https://fonts.google.com/specimen/Comic+Relief</li>
+<li>Diogenes Laërtius. (1925). <i>Lives of eminent philosophers</i> (R. D. Hicks, Trans.; Vol. 2). Harvard University Press. (Original work published ca. 3rd century C.E.)</li>
+<li>Epictetus. (1928). The Encheiridion. In W. A. Oldfather (Trans.), <i>Discourses, books 3–4. Fragments. The Encheiridion</i> (pp. 479–537). Harvard University Press. (Original work published ca. 125 C.E.)</li>
+<li>Evans, D. (1996). <i>An introductory dictionary of Lacanian psychoanalysis</i>. Routledge.</li>
+<li>Lacan, J. (2006). The subversion of the subject and the dialectic of desire in the Freudian unconscious. In <i>Écrits: The first complete edition in English</i> (B. Fink, Trans.; pp. 671–702). W. W. Norton. (Original work published 1966)</li>
+<li>OpenAI. (2026). <i>ChatGPT</i> [Large language model]. https://chatgpt.com</li>
+<li>Ovid. (2004). <i>Metamorphoses</i> (D. Raeburn, Trans.). Penguin. (Original work published ca. 8 C.E.)</li>
+</ul>
+</div>
+</dialog>
+<!-- shared SVG defs for the cartoon panels -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <radialGradient id="light">
+      <stop offset="0" stop-color="#e9eef6" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#e9eef6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="metal">
+      <stop offset="0" stop-color="#4b5466"/><stop offset=".3" stop-color="#c9d0da"/>
+      <stop offset=".55" stop-color="#8a94a6"/><stop offset="1" stop-color="#4b5466"/>
+    </linearGradient>
+    <clipPath id="water11"><circle cx="200" cy="150" r="124"/></clipPath>
+  </defs>
+</svg>
+<script>
+'use strict';
+// CORNERS / KÖŞELER: a digital comic. All pictures are drawn here as SVG; the only sound is synthesized with Web Audio.
+
+// ---------- Text in two languages ----------
+const T = {
+  en: {
+    title: 'CORNERS',
+    p2: "That's me. But perfect.", crash: 'CRASH!',
+    p3a: 'Look! A flower!', p3b: 'I want the moon.', p4: "Let's climb up and get it!",
+    p5: 'I go on top!', p6: 'No, I go on top!', ouch: 'OUCH!',
+    p7a: "I'll be the bottom.", p7b: "But then you can't reach it.", p7c: 'I know.',
+    p9: 'Look! The moon fell down here!', p10: "It's ours now!",
+    p14: 'There it is!',
+    p13a: "It's just me.", p13b: "It's just water.", p15: "It's still there. Sit.",
+    ui_panel: 'Panel', ui_page: 'Page', ui_book: 'All pages', ui_prev: 'Back', ui_next: 'Next', ui_sound: 'Play sound', ui_theme: 'Day / night', ui_lang: 'TR', ui_info: 'About the story', ui_close: 'Close', ui_full: 'Full screen',
+    a1: 'Night. A big round moon. Three small shapes below.',
+    a2: 'Circle looks up at the moon.',
+    a3: 'Triangle points at a small flower, then looks at Circle. Circle wants the moon very much.',
+    a4: 'Triangle stops pointing at the flower and slowly points up at the moon.',
+    a5: 'Triangle jumps onto Circle to be on top. Circle rolls away underneath, and Triangle falls. Square watches.',
+    a6: "Circle climbs onto Triangle to be on top. Triangle's sharp point pokes it, and Circle falls off. Square watches.",
+    a7: 'Square offers to be the bottom.',
+    a8: 'A tower: Square, then Circle, then Triangle on top reaching up. The moon is still far away. The tower falls.',
+    a9: 'Triangle and Circle lie on the grass. Triangle sees the moon in a puddle.',
+    a10: 'They put the water in a bucket. The moon is inside and it shines.',
+    a11: 'Circle hugs the bucket. Triangle is too sharp to hug, it can only point. Square sits alone and looks at the sky.',
+    a12: 'Circle leans close. Its shadow covers the water. Now it sees only itself.',
+    a13: 'Circle and Triangle look into the bucket.',
+    a14: 'They look up. The real moon is still in the sky. Triangle points at it again.',
+    a15: 'Square speaks calmly.',
+    a16: 'The three shapes sit together under the moon. Circle rests against Square. The bucket lies on its side. Triangle still points up.',
+  },
+  tr: {
+    title: 'KÖŞELER',
+    p2: 'Bu benim. Ama kusursuz.', crash: 'GÜM!',
+    p3a: 'Bak! Bir çiçek!', p3b: 'Ben ayı istiyorum.', p4: 'Hadi, tırmanıp onu alalım!',
+    p5: 'En üste ben çıkarım!', p6: 'Hayır, en üste ben çıkarım!', ouch: 'AH!',
+    p7a: 'En alta ben geçerim.', p7b: 'Ama o zaman sen ona ulaşamazsın.', p7c: 'Biliyorum.',
+    p9: 'Bakın! Ay buraya düşmüş!', p10: 'Artık bizim!',
+    p14: 'İşte orada!',
+    p13a: 'Sadece ben.', p13b: 'Sadece su.', p15: 'Hâlâ orada. Oturun.',
+    ui_panel: 'Kare', ui_page: 'Sayfa', ui_book: 'Tüm sayfalar', ui_prev: 'Geri', ui_next: 'İleri', ui_sound: 'Sesi çal', ui_theme: 'Gündüz / gece', ui_lang: 'EN', ui_info: 'Hikâye hakkında', ui_close: 'Kapat', ui_full: 'Tam ekran',
+    a1: 'Gece. Büyük, yuvarlak bir ay. Altında üç küçük şekil.',
+    a2: 'Daire aya bakıyor.',
+    a3: "Üçgen küçük bir çiçeği gösteriyor, sonra Daire'ye bakıyor. Daire ayı çok istiyor.",
+    a4: 'Üçgen çiçeği göstermeyi bırakıyor ve yavaşça ayı gösteriyor.',
+    a5: "Üçgen en üstte olmak için Daire'nin üstüne zıplıyor. Daire altından yuvarlanıp gidiyor, Üçgen düşüyor. Kare izliyor.",
+    a6: "Daire en üstte olmak için Üçgen'in üstüne çıkıyor. Üçgen'in sivri ucu ona batıyor, Daire düşüyor. Kare izliyor.",
+    a7: 'Kare en alta geçmeyi öneriyor.',
+    a8: 'Bir kule: Kare, sonra Daire, en üstte uzanan Üçgen. Ay hâlâ çok uzakta. Kule yıkılıyor.',
+    a9: 'Üçgen ve Daire çimenlerde yatıyor. Üçgen bir su birikintisinde ayı görüyor.',
+    a10: 'Suyu bir kovaya koyuyorlar. Ay içinde parlıyor.',
+    a11: 'Daire kovaya sarılıyor. Üçgen sarılamayacak kadar sivri, sadece gösterebiliyor. Kare tek başına oturup gökyüzüne bakıyor.',
+    a12: 'Daire yaklaşıyor. Gölgesi suyu kaplıyor. Artık sadece kendini görüyor.',
+    a13: 'Daire ve Üçgen kovanın içine bakıyor.',
+    a14: 'Yukarı bakıyorlar. Gerçek ay hâlâ gökyüzünde. Üçgen onu yine gösteriyor.',
+    a15: 'Kare sakince konuşuyor.',
+    a16: "Üç şekil ayın altında birlikte oturuyor. Daire Kare'ye yaslanıyor. Kova yan yatmış. Üçgen hâlâ yukarıyı gösteriyor.",
+  },
+};
+
+// ---------- Cartoon drawing helpers ----------
+// The moon is cool silver-white, Circle is warm yellow: similar shape, different colour.
+const COL = { sq: '#1d2b53', tri: '#d62839', cir: '#f3cf6b', sky: '#0b1026', ground: '#16302a', moon: '#e9eef6', crater: '#c3cad6',
+              water: '#24426b', ink: '#111' };
+
+// Park–Miller minimal standard PRNG, so stars and grass are the same on every load.
+const rng = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647;
+
+const eye = (x, y, r, [dx, dy] = [0, 0]) =>
+  `<g class="eye"><circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="${COL.ink}" stroke-width="${r * .15}"/>` +
+  `<circle class="pupil" cx="${x + dx * r * .45}" cy="${y + dy * r * .45}" r="${r * .5}" fill="${COL.ink}"/></g>`;
+
+const sq = (x, y, s, look, rot = 0) =>
+  `<g transform="rotate(${rot} ${x + s / 2} ${y + s / 2})"><rect x="${x}" y="${y}" width="${s}" height="${s}" fill="${COL.sq}"/>` +
+  eye(x + s * .32, y + s * .38, s * .11, look) + eye(x + s * .68, y + s * .38, s * .11, look) + '</g>';
+
+const cir = (cx, cy, r, look) =>
+  `<g><circle cx="${cx}" cy="${cy}" r="${r}" fill="${COL.cir}"/>` +
+  eye(cx - r * .32, cy - r * .15, r * .2, look) + eye(cx + r * .32, cy - r * .15, r * .2, look) + '</g>';
+
+// x, y = top-left of the triangle's box; the point is at the top before rotating. Tall, so the point reads clearly.
+const tri = (x, y, s, look, rot = 0) => {
+  const h = s * 1.15, cx = x + s / 2, cy = y + h * 2 / 3;
+  return `<g transform="rotate(${rot} ${cx} ${cy})"><polygon points="${x},${y + h} ${x + s},${y + h} ${cx},${y}" fill="${COL.tri}"/>` +
+    eye(cx - s * .13, cy + h * .05, s * .075, look) + eye(cx + s * .13, cy + h * .05, s * .075, look) + '</g>';
+};
+
+const moon = (x, y, r) =>
+  `<circle cx="${x}" cy="${y}" r="${r * 1.35}" fill="${COL.moon}" opacity=".12"/><circle cx="${x}" cy="${y}" r="${r}" fill="${COL.moon}"/>` +
+  `<circle cx="${x - r * .3}" cy="${y - r * .2}" r="${r * .18}" fill="${COL.crater}"/><circle cx="${x + r * .28}" cy="${y + r * .3}" r="${r * .12}" fill="${COL.crater}"/>` +
+  `<circle cx="${x + r * .35}" cy="${y - r * .35}" r="${r * .08}" fill="${COL.crater}"/><circle cx="${x - r * .25}" cy="${y + r * .45}" r="${r * .07}" fill="${COL.crater}"/>`;
+
+function night(w, h, gy, m) {
+  const R = rng(w * 7 + h * 3 + gy);
+  let s = `<rect width="${w}" height="${h}" fill="${COL.sky}"/>`;
+  for (let i = 0; i < w * gy / 2200; i++)
+    s += `<circle cx="${(R() * w).toFixed(1)}" cy="${(R() * gy).toFixed(1)}" r="${(R() * 1.2 + .3).toFixed(2)}" fill="#fff" opacity="${(R() * .6 + .3).toFixed(2)}"/>`;
+  return s + (m ? moon(...m) : '') + `<rect y="${gy}" width="${w}" height="${Math.max(h - gy, 0)}" fill="${COL.ground}"/>`;
+}
+
+const flower = (x, y) =>
+  `<path d="M${x} ${y}v-22" stroke="#4f8a5b" stroke-width="2"/>` +
+  [0, 72, 144, 216, 288].map(a => `<circle cx="${x + Math.cos(a * Math.PI / 180) * 5}" cy="${y - 22 + Math.sin(a * Math.PI / 180) * 5}" r="4" fill="#f4a6c6"/>`).join('') +
+  `<circle cx="${x}" cy="${y - 22}" r="3" fill="#ffd166"/>`;
+
+// Metal bucket. x = centre, y = rim, w = rim width; glow = the moon shines in the water.
+// Same metal colours (#4b5466 / #8a94a6 / #c9d0da) in every panel, including the realistic panel 15.
+const bucket = (x, y, w, glow) => {
+  const h = w * .8, b = w * .38, e = w * .15, sw = w * .025;
+  return `<path d="M${x - w / 2} ${y}L${x - b} ${y + h}A${b} ${e * .8} 0 0 0 ${x + b} ${y + h}L${x + w / 2} ${y}Z" fill="url(#metal)" stroke="#2a3140" stroke-width="${sw}"/>` +
+    `<path d="M${x - w * .47} ${y + h * .33}A${w * .47} ${e} 0 0 0 ${x + w * .47} ${y + h * .33}M${x - w * .43} ${y + h * .66}A${w * .43} ${e * .9} 0 0 0 ${x + w * .43} ${y + h * .66}" stroke="#4b5466" stroke-width="${sw}" fill="none"/>` +
+    `<ellipse cx="${x}" cy="${y}" rx="${w / 2}" ry="${e}" fill="#2a3140" stroke="#c9d0da" stroke-width="${sw * 1.4}"/>` +
+    `<ellipse cx="${x}" cy="${y + e * .25}" rx="${w * .43}" ry="${e * .72}" fill="${COL.water}"/>` +
+    (glow ? `<ellipse cx="${x + w * .06}" cy="${y + e * .25}" rx="${w * .11}" ry="${e * .3}" fill="${COL.moon}" filter="url(#glow)"/>` : '') +
+    `<path d="M${x - w / 2} ${y}Q${x} ${y + h * .55} ${x + w / 2} ${y}" stroke="#2a3140" stroke-width="${sw * 1.2}" fill="none"/>` +
+    `<circle cx="${x - w / 2}" cy="${y}" r="${sw * 1.4}" fill="#2a3140"/><circle cx="${x + w / 2}" cy="${y}" r="${sw * 1.4}" fill="#2a3140"/>`;
+};
+
+const motion = d => `<path d="${d}" stroke="#fff" stroke-width="2.5" opacity=".6" fill="none" stroke-linecap="round"/>`;
+
+// ---------- The 16 panels: [viewBox width, height, drawing, speech bubbles] ----------
+// Bubbles: [text key, x, y, f, tail length]: the tail tip points at (x, y) in the panel's own units, from f (0 = left
+// end, 1 = right end) along the bubble's bottom. Sound effects: [key, x, y, 'sfx'] with (x, y) the top-left corner.
+const P = {
+  1: [800, 300, () => night(800, 300, 250, [560, 95, 62]) + '<text class="ptitle" x="40" y="125" data-k="title"></text>' + sq(240, 210, 40, [0, 0]) + tri(300, 197.1, 46, [1, .15]) + cir(380, 230, 20, [.5, -.85])],
+  2: [800, 300, () => night(800, 300, 255, [640, 75, 55]) + cir(300, 185, 70, [.75, -.66]), [['p2', 330, 105, .3]]],
+  3: [400, 300, () => night(400, 300, 250, [200, 55, 30]) + flower(40, 250) +
+      tri(80, 178.4, 60, [-.17, .98], -100) + cir(300, 215, 35, [-.53, -.85]) + sq(358, 226, 24, [-.6, -.8]),
+      [['p3a', 110, 176], ['p3b', 300, 172]]],
+  4: [400, 300, () => night(400, 300, 250, [200, 55, 30]) + flower(40, 250) + motion('M58 224Q62 188 102 174M70 230Q76 198 110 186') +
+      tri(80, 177, 60, [.3, -.95], 8) + cir(300, 215, 35, [-.53, -.85]) + sq(358, 226, 24, [-.6, -.8]), [['p4', 290, 172, .6]]],
+  // Everyone wants to be on top. Try 1: Circle can't stay still under Triangle.
+  5: [800, 300, () => night(800, 300, 255, [660, 70, 40]) + sq(80, 215, 40, [.6, -.3]) +
+      motion('M382 200h-44M386 215h-60M382 230h-40M478 168a48 48 0 0 1 22 30') + cir(440, 215, 40, [-.7, -.4]) +
+      motion('M232 128l-8-10M246 118l-4-12') + tri(270, 120, 70, [.4, .8], -35),
+      [['p5', 290, 110], ['crash', 150, 212, 'sfx']]],
+  // Try 2: Triangle's point is too sharp to stand on.
+  6: [800, 300, () => night(800, 300, 255, [660, 70, 40]) + sq(80, 215, 40, [.6, -.3]) + tri(300, 163, 80, [0, -1]) +
+      motion('M316 150l-12-6M314 166h-14M384 170l12 8M392 112q18 10 22 30') + cir(352, 140, 28, [0, 1]),
+      [['p6', 352, 100, .4], ['ouch', 400, 150, 'sfx']]],
+  7: [800, 300, () => night(800, 300, 255, [765, 45, 24]) + sq(120, 175, 80, [1, -.1]) + cir(420, 225, 30, [-1, -.2]) + tri(560, 186, 60, [-1, -.2]),
+      [['p7a', 160, 168, .3, 70], ['p7b', 425, 190, .5, 82], ['p7c', 205, 175, .05, 10]]],
+  8: [400, 615, () => night(400, 615, 560, [200, 80, 32]) +
+      `<g class="a7"><g class="a7-sq">${sq(150, 460, 100, [0, -1])}</g><g class="a7-cir">${cir(200, 410, 50, [0, -1])}</g>` +
+      `<g class="a7-tri">${tri(150, 245, 100, [0, -1])}</g></g>`],
+  9: [400, 300, () => night(400, 300, 240, [330, 50, 25]) +
+      `<ellipse cx="270" cy="262" rx="62" ry="14" fill="${COL.water}"/><ellipse cx="282" cy="262" rx="12" ry="4" fill="${COL.moon}" filter="url(#glow)"/>` +
+      sq(355, 215, 25, [0, -1]) + tri(40, 151.3, 70, [.3, -1], 90) + cir(160, 215, 25, [.9, .5]),
+      [['p9', 75, 150, .3]]],
+  10: [400, 300, () => night(400, 300, 255, [60, 45, 20]) + tri(25, 151.5, 90, [.8, .5]) + cir(345, 215, 40, [-.9, .4]) +
+      bucket(200, 150, 130, true) + '<circle cx="205" cy="152" r="140" fill="url(#light)"/>', [['p10', 345, 168, .65, 50]]],
+  11: [800, 300, () => night(800, 300, 255, [700, 60, 32]) + tri(135, 144, 80, [0, -1], 62) +
+      '<path d="M238 165l7-7M242 177h9M238 189l7 7" stroke="#fff" stroke-width="2.5"/>' +
+      cir(330, 215, 40, [-1, .1]) + bucket(270, 190, 80, true) + sq(620, 225, 30, [.4, -.9])],
+  // Looking down into the bucket: Circle's shadow hides the moon; only its own reflection is left.
+  12: [400, 300, () => `<rect width="400" height="300" fill="${COL.ground}"/>` +
+      `<circle cx="200" cy="150" r="136" fill="url(#metal)" stroke="#2a3140" stroke-width="4"/><circle cx="200" cy="150" r="124" fill="${COL.water}" stroke="#c9d0da" stroke-width="3"/>` +
+      `<g clip-path="url(#water11)"><circle cx="185" cy="165" r="150" fill="#000" opacity=".7"/><g opacity=".55">${cir(195, 160, 70, [0, 0])}</g></g>`],
+  13: [400, 300, () => night(400, 300, 255) + cir(70, 215, 40, [.8, .5]) + tri(285, 151.5, 90, [-.8, .5]) + bucket(200, 160, 120, false),
+      [['p13a', 75, 165, .3, 60], ['p13b', 322, 142, .6]]],
+  14: [400, 300, () => night(400, 300, 250, [255, 75, 45]) + bucket(340, 222, 40, false) + cir(90, 220, 30, [.6, -.8]) +
+      tri(150, 172, 60, [0, -1], 20), [['p14', 165, 165, .8]]],
+  15: [400, 300, () => night(400, 300, 250) + sq(160, 170, 80, [-.5, -.2]), [['p15', 215, 160, .4]]],
+  16: [800, 1100, () => pFinal()],
+};
+
+// Pages: [panel number, size] with size '' half, 'w' wide, 't' tall, 'f' full page.
+const LAYOUT = [
+  [[1, 'w'], [2, 'w'], [3, ''], [4, '']],
+  [[5, 'w'], [6, 'w'], [7, 'w']],
+  [[8, 't'], [9, ''], [10, '']],
+  [[11, 'w'], [12, ''], [13, '']],
+  [[14, ''], [15, '']],
+  [[16, 'f']],
+];
+
+// ---------- Panel 16: the same scene, drawn "for real" (and a little too real) ----------
+function pFinal() {
+  const R = rng(1515), W = 800, GY = 930, f = v => v.toFixed(1);
+  let stars = '';
+  for (let k = 0; k < 520; k++)
+    stars += `<circle cx="${f(R() * W)}" cy="${f(R() * 720)}" r="${(R() ** 3 * 1.6 + .25).toFixed(2)}" fill="#fff" opacity="${(.25 + R() * .7).toFixed(2)}"/>`;
+  for (let k = 0; k < 380; k++) { // Milky Way band, top right to bottom left
+    const t = R();
+    stars += `<circle cx="${f(820 - t * 860)}" cy="${f(60 + t * 560 + (R() - .5) * 140 * R())}" r="${(R() * .9 + .2).toFixed(2)}" fill="#dfe8ff" opacity="${(.2 + R() * .5).toFixed(2)}"/>`;
+  }
+  const glints = [[640, 120], [95, 520], [720, 420], [470, 70]].map(([x, y]) =>
+    `<circle cx="${x}" cy="${y}" r="2.2" fill="#fff"/><path d="M${x - 9} ${y}H${x + 9}M${x} ${y - 9}V${y + 9}" stroke="#fff" stroke-width=".7" opacity=".7"/>`).join('');
+
+  const blade = (x, y, h, bend, w, col) => `<path d="M${f(x)} ${f(y)}q${f(bend * .2)} ${f(-h * .55)} ${f(bend)} ${f(-h)}" stroke="${col}" stroke-width="${w.toFixed(2)}"/>`;
+  const grassCol = (g, lit) => lit ? `rgb(${g * .9 | 0},${g * 1.6 | 0},${g * 1.3 | 0})` : `rgb(${g * .35 | 0},${g | 0},${g * .6 | 0})`;
+  const blades = [];
+  for (let k = 0; k < 1600; k++) {
+    const y = 740 + R() ** .8 * 360, d = (y - 740) / 360, h = (7 + R() * 20) * (.35 + d * 1.5);
+    blades.push([y, blade(R() * 820 - 10, y, h, (R() - .5) * h * .7, (.5 + d * 2) * (.6 + R() * .7), grassCol(30 + d * 45 + R() * 30, R() < .18))]);
+  }
+  blades.sort((a, b) => a[0] - b[0]);
+  const grass = list => `<g fill="none" stroke-linecap="round">${list.map(b => b[1]).join('')}</g>`;
+  let bucketGrass = '';
+  for (let k = 0; k < 70; k++) { const h = 10 + R() * 22; bucketGrass += blade(535 + R() * 150, 1018 + R() * 30, h, (R() - .5) * h * .7, 1.5 + R() * 1.5, grassCol(60 + R() * 40, R() < .2)); }
+
+  const SQ = '<rect x="300" y="740" width="190" height="190" fill="url(#r-sq)" filter="url(#x-skin)"/>',
+    CI = '<circle cx="228" cy="850" r="80" fill="url(#r-cir)" filter="url(#x-skin)"/>',
+    TR = '<polygon points="510,930 710,930 610,700" fill="url(#r-tri)" filter="url(#x-skin)"/>';
+
+  // A too-real eye: socket, veined eyeball, iris fibres, wet catchlights, heavy lid with lashes, crease, wet rim, bags.
+  const eyeX = (x, y, r, [dx, dy], body, seed) => {
+    const S = rng(seed), id = 'x-eye' + seed, ix = x + dx * r * .38, iy = y + dy * r * .38;
+    let veins = '';
+    for (let k = 0; k < 16; k++) {
+      let a = S() * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r, d = `M${f(px)} ${f(py)}`;
+      for (let s = 0; s < 5; s++) { a += (S() - .5) * 1.3; const st = r * (.1 + S() * .12); px -= Math.cos(a) * st; py -= Math.sin(a) * st; d += `L${f(px)} ${f(py)}`; }
+      veins += `<path d="${d}" stroke="#a3201c" stroke-width="${(.3 + S() * .8).toFixed(2)}" opacity="${(.45 + S() * .5).toFixed(2)}" fill="none"/>`;
+    }
+    let fibers = '';
+    for (let k = 0; k < 56; k++) {
+      const a = k / 56 * Math.PI * 2 + S() * .1, c = ['#8a6a35', '#b39350', '#4a3418', '#6f8a5a'][k % 4];
+      fibers += `<path d="M${f(ix + Math.cos(a) * r * .22)} ${f(iy + Math.sin(a) * r * .22)}L${f(ix + Math.cos(a) * r * .48)} ${f(iy + Math.sin(a) * r * .48)}" stroke="${c}" stroke-width="${f(r * .03)}" opacity=".7"/>`;
+    }
+    const L = [x - r * 1.08, y - r * .1], Rt = [x + r * 1.08, y - r * .1], C = [x, y - r * 1.35];
+    const lid = `M${f(L[0])} ${f(L[1])}Q${f(C[0])} ${f(C[1])} ${f(Rt[0])} ${f(Rt[1])}`;
+    let lashes = '';
+    for (let k = 1; k < 15; k++) {
+      const t = k / 15, ex = (1 - t) ** 2 * L[0] + 2 * (1 - t) * t * C[0] + t * t * Rt[0], ey = (1 - t) ** 2 * L[1] + 2 * (1 - t) * t * C[1] + t * t * Rt[1], o = (t - .5) * r * .5;
+      lashes += `<path d="M${f(ex)} ${f(ey)}q${f(o * .3)} ${f(-r * .18)} ${f(o)} ${f(-r * .3)}" stroke="#0d0805" stroke-width="${f(r * .035)}" fill="none" stroke-linecap="round"/>`;
+    }
+    const arc = (y0, yc, w, col, op, sw) => `<path d="M${f(x - r * w)} ${f(y + r * y0)}Q${f(x)} ${f(y + r * yc)} ${f(x + r * w)} ${f(y + r * y0)}" stroke="${col}" stroke-opacity="${op}" stroke-width="${f(r * sw)}" fill="none"/>`;
+    const wrinkles = [1, -1].map(sd => `<path d="M${f(x + sd * r * 1.15)} ${f(y - r * .05)}l${f(sd * r * .35)} ${f(-r * .12)}M${f(x + sd * r * 1.15)} ${f(y + r * .1)}l${f(sd * r * .38)} ${f(r * .02)}M${f(x + sd * r * 1.1)} ${f(y + r * .25)}l${f(sd * r * .3)} ${f(r * .15)}" stroke="#000" stroke-opacity=".3" stroke-width="${f(r * .03)}"/>`).join('');
+    return `<clipPath id="${id}"><circle cx="${x}" cy="${y}" r="${r}"/></clipPath>` +
+      `<ellipse cx="${x}" cy="${y + r * .1}" rx="${r * 1.7}" ry="${r * 1.45}" fill="url(#x-socket)"/>` + wrinkles +
+      `<g clip-path="url(#${id})"><circle cx="${x}" cy="${y}" r="${r}" fill="url(#x-sclera)"/>${veins}` +
+      `<circle cx="${f(ix)}" cy="${f(iy)}" r="${f(r * .5)}" fill="url(#x-iris)"/>${fibers}` +
+      `<circle cx="${f(ix)}" cy="${f(iy)}" r="${f(r * .5)}" fill="none" stroke="#120a04" stroke-width="${f(r * .07)}"/>` +
+      `<circle cx="${f(ix)}" cy="${f(iy)}" r="${f(r * .24)}" fill="#020202"/>` +
+      `<ellipse cx="${f(ix - r * .17)}" cy="${f(iy - r * .2)}" rx="${f(r * .12)}" ry="${f(r * .09)}" fill="#fff"/><circle cx="${f(ix + r * .16)}" cy="${f(iy + r * .12)}" r="${f(r * .04)}" fill="#fff" opacity=".7"/>` +
+      `<path d="${lid}" stroke="#000" stroke-width="${f(r * .35)}" opacity=".5" filter="url(#r-b2)" fill="none"/></g>` +
+      `<clipPath id="${id}l"><path d="${lid}L${f(x + r * 1.2)} ${f(y - r * 1.5)}H${f(x - r * 1.2)}Z"/></clipPath><g clip-path="url(#${id}l)">${body}</g>` +
+      `<path d="${lid}" stroke="#1a0c08" stroke-width="${f(r * .06)}" fill="none"/>` + lashes +
+      arc(-.4, -1.75, .95, '#000', .35, .05) +    // crease
+      arc(.45, 1.4, .9, '#d48a84', .75, .07) +      // wet lower rim
+      arc(1, 1.75, .85, '#000', .3, .06) + arc(1.25, 1.95, .7, '#000', .18, .05); // bags
+  };
+
+  const scratches = (clip, x0, y0, w, h, n, seed) => {
+    const S = rng(seed);
+    let s = `<g clip-path="url(#${clip})" fill="none" stroke-linecap="round">`;
+    for (let k = 0; k < n; k++) {
+      const a = S() * Math.PI, l = 4 + S() * 22;
+      s += `<path d="M${f(x0 + S() * w)} ${f(y0 + S() * h)}l${f(Math.cos(a) * l)} ${f(Math.sin(a) * l)}" stroke="${S() < .5 ? '#fff' : '#000'}" stroke-opacity="${(.08 + S() * .2).toFixed(2)}" stroke-width="${(.5 + S()).toFixed(2)}"/>`;
+    }
+    return s + '</g>';
+  };
+
+  let fuzz = ''; // fine hairs around Circle, lit from above
+  for (let k = 0; k < 480; k++) {
+    const a = R() * Math.PI * 2, l = 2 + R() * 6, x0 = 228 + Math.cos(a) * 79, y0 = 850 + Math.sin(a) * 79, j = (R() - .5) * .6;
+    fuzz += `<path d="M${f(x0)} ${f(y0)}l${f(Math.cos(a + j) * l)} ${f(Math.sin(a + j) * l)}" stroke="#fff4cf" stroke-opacity="${(.1 + .5 * Math.max(0, -Math.sin(a))).toFixed(2)}" stroke-width=".6"/>`;
+  }
+
+  const blur = (id, s) => `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${s}"/></filter>`;
+  const grad = (tag, id, attrs, stops) =>
+    `<${tag} id="${id}" ${attrs}>${stops.map(([o, c, a = 1]) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${a}"/>`).join('')}</${tag}>`;
+
+  const defs = '<defs>' +
+    grad('linearGradient', 'r-sky', 'x2="0" y2="1"', [[0, '#01030b'], [.5, '#081431'], [.68, '#16274a'], [1, '#22324d']]) +
+    grad('radialGradient', 'r-halo', '', [[0, '#eef3ff', .45], [.3, '#cdd8ff', .12], [1, '#cdd8ff', 0]]) +
+    grad('radialGradient', 'r-moon', 'cx=".42" cy=".4" r=".65"', [[0, '#ffffff'], [.55, '#e3e6eb'], [1, '#a9afba']]) +
+    grad('radialGradient', 'r-shade', 'cx=".3" cy=".3" r=".9"', [[.5, '#000', 0], [1, '#0a0e18', .5]]) +
+    grad('radialGradient', 'r-cir', 'cx=".35" cy=".3" r=".8"', [[0, '#fff1c2'], [.45, '#efc95e'], [.85, '#9c7426'], [1, '#4a3510']]) +
+    grad('linearGradient', 'r-sq', 'x2="1" y2="1"', [[0, '#34497f'], [.5, '#1c2a52'], [1, '#0a1128']]) +
+    grad('linearGradient', 'r-tri', 'x2="1" y2="1"', [[0, '#ff5a68'], [.5, '#c81e33'], [1, '#5e0612']]) +
+    grad('linearGradient', 'r-ao', 'x2="0" y2="1"', [[0, '#000', 0], [1, '#000', .55]]) +
+    grad('linearGradient', 'r-ground', 'x2="0" y2="1"', [[0, '#0e2219'], [1, '#050c08']]) +
+    grad('linearGradient', 'r-metal', 'x2="0" y2="1"', [[0, '#4b5466'], [.25, '#c9d0da'], [.45, '#8a94a6'], [1, '#2a3140']]) +
+    grad('radialGradient', 'r-inside', 'cx=".6"', [[0, '#05070b'], [1, '#2a3140']]) +
+    grad('radialGradient', 'r-water', 'cx=".4" cy=".4"', [[0, '#3b5578'], [1, '#0b1424']]) +
+    grad('radialGradient', 'r-vig', 'r=".72"', [[.45, '#000', 0], [1, '#000', .85]]) +
+    grad('radialGradient', 'x-socket', '', [[0, '#000', .65], [.55, '#000', .35], [1, '#000', 0]]) +
+    grad('radialGradient', 'x-sclera', 'cx=".45" cy=".4"', [[0, '#fbf8f2'], [.6, '#efe3d6'], [.88, '#d9b4a3'], [1, '#a8786a']]) +
+    grad('radialGradient', 'x-iris', '', [[0, '#2a1a0a'], [.45, '#7a5a2a'], [.8, '#4a3014'], [1, '#1a0f05']]) +
+    // Skin: pores (noise as a height map), lit by the moon, plus an oily specular sheen.
+    '<filter id="x-skin" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="3" seed="4" result="n"/>' +
+    '<feDiffuseLighting in="n" surfaceScale="2.2" diffuseConstant="1.1" lighting-color="#fff" result="d"><feDistantLight azimuth="225" elevation="55"/></feDiffuseLighting>' +
+    '<feComposite in="d" in2="SourceGraphic" operator="arithmetic" k1="1" result="base"/>' +
+    '<feSpecularLighting in="n" surfaceScale="2.2" specularConstant=".5" specularExponent="22" lighting-color="#cfe0ff" result="s"><fePointLight x="240" y="250" z="400"/></feSpecularLighting>' +
+    '<feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/><feComposite in="base" in2="s2" operator="arithmetic" k2="1" k3=".6"/>' +
+    '<feComposite in2="SourceAlpha" operator="in"/></filter>' +
+    '<filter id="r-moonbump" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="5" seed="9" result="n"/>' +
+    '<feDiffuseLighting in="n" surfaceScale="3" diffuseConstant="1.15" lighting-color="#fff" result="l"><feDistantLight azimuth="225" elevation="60"/></feDiffuseLighting>' +
+    '<feComposite in="l" in2="SourceGraphic" operator="arithmetic" k1="1"/><feComposite in2="SourceAlpha" operator="in"/></filter>' +
+    blur('r-b2', 2) + blur('r-b6', 6) + blur('r-b14', 14) + blur('r-b40', 40) +
+    '<filter id="r-grain"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="7"/><feColorMatrix type="saturate" values="0"/></filter>' +
+    '<clipPath id="r-mclip"><circle cx="240" cy="250" r="105"/></clipPath>' +
+    '<clipPath id="x-sqclip"><rect x="300" y="740" width="190" height="190"/></clipPath>' +
+    '<clipPath id="x-triclip"><polygon points="510,930 710,930 610,700"/></clipPath></defs>';
+
+  const craters = [[300, 220, 9], [195, 300, 6], [262, 180, 7], [215, 248, 5], [310, 285, 5], [170, 230, 4], [250, 330, 6], [285, 195, 3]].map(([x, y, r]) =>
+    `<circle cx="${x}" cy="${y}" r="${r}" fill="#7d8492" opacity=".35"/><path d="M${x - r} ${y}a${r} ${r} 0 0 0 ${2 * r} 0" fill="none" stroke="#ffffff" stroke-opacity=".5" stroke-width="1.2"/>`).join('');
+
+  return defs +
+    '<rect width="800" height="1100" fill="url(#r-sky)"/>' +
+    `<ellipse cx="420" cy="340" rx="620" ry="70" transform="rotate(-33 420 340)" fill="#9fb3ff" opacity=".07" filter="url(#r-b40)"/>` +
+    stars + glints +
+    '<circle cx="240" cy="250" r="420" fill="url(#r-halo)"/>' +
+    `<g clip-path="url(#r-mclip)"><circle cx="240" cy="250" r="105" fill="url(#r-moon)" filter="url(#r-moonbump)"/>` +
+    '<g fill="#8b919c" opacity=".45" filter="url(#r-b6)"><ellipse cx="205" cy="215" rx="34" ry="24"/><ellipse cx="268" cy="236" rx="26" ry="38"/>' +
+    '<ellipse cx="226" cy="292" rx="40" ry="17"/><ellipse cx="288" cy="300" rx="16" ry="12"/><ellipse cx="180" cy="262" rx="14" ry="20"/></g>' +
+    craters + '<circle cx="240" cy="250" r="105" fill="url(#r-shade)"/></g>' +
+    // hills, mist, ground
+    '<path d="M0 690C120 640 220 660 330 630S560 650 650 620 780 640 800 630V780H0Z" fill="#1a2844"/>' +
+    '<path d="M0 740C150 700 300 730 420 710S650 735 800 700V790H0Z" fill="#0f1d22"/>' +
+    '<ellipse cx="400" cy="735" rx="520" ry="30" fill="#c9d6ff" opacity=".08" filter="url(#r-b14)"/>' +
+    '<rect y="745" width="800" height="355" fill="url(#r-ground)"/>' +
+    grass(blades.filter(b => b[0] < GY)) +
+    // contact shadows (moonlight comes from the upper left)
+    '<g fill="#000" filter="url(#r-b6)"><ellipse cx="420" cy="933" rx="125" ry="12" opacity=".6"/><ellipse cx="244" cy="932" rx="70" ry="10" opacity=".55"/>' +
+    '<ellipse cx="640" cy="934" rx="105" ry="12" opacity=".55"/></g>' +
+    // Square
+    SQ + scratches('x-sqclip', 300, 740, 190, 190, 70, 31) +
+    '<rect x="300" y="880" width="190" height="50" fill="url(#r-ao)"/>' +
+    '<path d="M300 930V740H490" stroke="#cfd8ff" stroke-opacity=".35" stroke-width="3" fill="none"/>' +
+    eyeX(352, 812, 32, [-.27, -.8], SQ, 11) + eyeX(438, 812, 32, [-.27, -.8], SQ, 12) +
+    // Circle, resting on Square's flat side
+    '<g transform="translate(-14 0)">' + CI + fuzz +
+    '<path d="M154 820A80 80 0 0 1 222 770" stroke="#fffbe6" stroke-opacity=".55" stroke-width="3" fill="none"/>' +
+    '<ellipse cx="196" cy="806" rx="16" ry="9" fill="#fff" opacity=".4" filter="url(#r-b6)" transform="rotate(-35 196 806)"/>' +
+    eyeX(198, 845, 25, [.05, -.7], CI, 13) + eyeX(258, 845, 25, [.05, -.7], CI, 14) + '</g>' +
+    // Triangle, still pointing up
+    TR + scratches('x-triclip', 510, 700, 200, 230, 55, 32) +
+    '<path d="M510 930L610 700" stroke="#ffd9dd" stroke-opacity=".45" stroke-width="3"/>' +
+    eyeX(580, 872, 23, [-.5, -.7], TR, 15) + eyeX(640, 872, 23, [-.5, -.7], TR, 16) +
+    grass(blades.filter(b => b[0] >= GY)) +
+    // the bucket, on its side, with the spilled water (same metal colours as the cartoon bucket)
+    '<ellipse cx="715" cy="1040" rx="80" ry="16" fill="url(#r-water)" opacity=".9"/>' +
+    '<ellipse cx="695" cy="1036" rx="14" ry="3.5" fill="#f2f5fa" filter="url(#r-b2)"/>' +
+    '<g transform="translate(545 995) rotate(-6)"><ellipse cx="0" cy="0" rx="10" ry="26" fill="#4b5466"/>' +
+    '<path d="M0 -26L130 -38V38L0 26Z" fill="url(#r-metal)" stroke="#2a3140" stroke-width="2"/>' +
+    '<path d="M42 -30V30M88 -34V34" stroke="#2a3140" stroke-opacity=".6" stroke-width="3"/>' +
+    '<g fill="#7a4a2a" opacity=".5" filter="url(#r-b2)"><ellipse cx="30" cy="14" rx="9" ry="5"/><ellipse cx="95" cy="-22" rx="6" ry="4"/><ellipse cx="70" cy="24" rx="12" ry="4"/></g>' +
+    '<ellipse cx="62" cy="-6" rx="14" ry="8" fill="#000" opacity=".25" filter="url(#r-b2)"/>' +
+    '<path d="M4 -14L126 -22" stroke="#fff" stroke-opacity=".35" stroke-width="3" filter="url(#r-b2)"/>' +
+    '<path d="M20 28Q70 75 118 36" stroke="#2a3140" stroke-width="4" fill="none"/>' +
+    '<ellipse cx="130" cy="0" rx="14" ry="38" fill="url(#r-inside)" stroke="#c9d0da" stroke-width="4"/></g>' +
+    `<g fill="none" stroke-linecap="round">${bucketGrass}</g>` +
+    // the flower from panel 3, out of focus in the front
+    '<g filter="url(#r-b2)"><path d="M100 1100Q90 1040 104 990" stroke="#2f5a3a" stroke-width="4" fill="none"/>' +
+    '<ellipse cx="88" cy="1045" rx="16" ry="6" fill="#2f5a3a" transform="rotate(30 88 1045)"/>' +
+    [0, 60, 120, 180, 240, 300].map(a => `<ellipse cx="104" cy="976" rx="7" ry="15" fill="#e9a3c0" transform="rotate(${a} 104 990)"/>`).join('') +
+    '<circle cx="104" cy="990" r="7" fill="#f2c14e"/></g>' +
+    '<rect width="800" height="1100" fill="url(#r-vig)"/>' +
+    // the ending, written into the sky like an old film card (a system serif font, because the panel is baked into a bitmap)
+    '<text x="735" y="140" text-anchor="end" font-family="Georgia, \'Times New Roman\', serif" font-style="italic" font-size="76" fill="#eef2fa" opacity=".9">Fin</text>' +
+    '<rect width="800" height="1100" filter="url(#r-grain)" opacity=".1"/>';
+}
+
+// ---------- Build the book ----------
+const book = document.getElementById('book');
+const panelHTML = (n, size) => {
+  const [w, h, draw, bubbles = []] = P[n];
+  return `<div class="panel ${size}" data-n="${n}"><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" role="img" data-a="a${n}">${draw()}</svg>` +
+    bubbles.map(([k, x, y, f = .5, tl = 22]) => f === 'sfx'
+      ? `<div class="sfx" style="left:${x / w * 100}%;top:${y / h * 100}%" data-k="${k}"></div>`
+      : `<div class="bubble" style="left:${x / w * 100}%;top:${y / h * 100}%" data-f="${f}" data-tl="${tl}"><span data-k="${k}"></span></div>`).join('') +
+    (n === 5 ? '<button class="snd" data-a="ui_sound"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 9v6h4l5 5V4L7 9z" fill="currentColor"/><path d="M16 8a5 5 0 0 1 0 8M19 5a9 9 0 0 1 0 14" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>' : '') + '</div>';
+};
+book.innerHTML = LAYOUT.map(page => '<section class="page">' + page.map(it =>
+  panelHTML(...it)
+).join('') + '</section>').join('');
+
+const $ = id => document.getElementById(id);
+const pages = [...book.querySelectorAll('.page')];
+const panels = [...book.querySelectorAll('.panel')];
+const jump = $('jump');
+jump.innerHTML = panels.map(p => `<button>${p.dataset.n}</button>`).join('');
+const jumpBtns = [...jump.children];
+const pageOf = k => pages.indexOf(panels[k].closest('.page'));
+const firstPanel = p => panels.indexOf(pages[p].querySelector('.panel'));
+
+// Speech balloons: a rounded box and its tail are one SVG outline, fitted to the text after it is laid out
+// (and again after a language switch). The tail tip lands on (x, y) from panelHTML.
+function shapeBubbles() {
+  for (const b of book.querySelectorAll('.bubble')) {
+    const w = b.offsetWidth, h = b.offsetHeight, f = +b.dataset.f, tl = +b.dataset.tl, r = Math.min(14, h / 2), e = 1.25;
+    const tx = Math.min(Math.max(f * w, r + 10), w - r - 10);
+    b.style.transform = `translate(${-tx}px, ${-h - tl}px)`;
+    const svg = b.querySelector('svg') || b.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
+    svg.setAttribute('width', w); svg.setAttribute('height', h + tl);
+    svg.innerHTML = `<path d="M${r} ${e}H${w - r}Q${w - e} ${e} ${w - e} ${r}V${h - r}Q${w - e} ${h - e} ${w - r} ${h - e}` +
+      `H${tx + 8}L${tx} ${h + tl}L${tx - 8} ${h - e}H${r}Q${e} ${h - e} ${e} ${h - r}V${r}Q${e} ${e} ${r} ${e}Z"/>`;
+  }
+}
+
+// ---------- Sound: panel 5's crash, synthesized ----------
+let ac;
+function crash() {
+  ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+  ac.resume();
+  for (const t of [ac.currentTime]) {
+    const len = ac.sampleRate * .8, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+    for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * (1 - k / len) ** 3;
+    const noise = ac.createBufferSource(), lp = ac.createBiquadFilter(), g = ac.createGain();
+    noise.buffer = buf; lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3000, t); lp.frequency.exponentialRampToValueAtTime(300, t + .6);
+    g.gain.value = .7;
+    noise.connect(lp).connect(g).connect(ac.destination); noise.start(t);
+    const thump = ac.createOscillator(), tg = ac.createGain();
+    thump.frequency.setValueAtTime(120, t); thump.frequency.exponentialRampToValueAtTime(40, t + .3);
+    tg.gain.setValueAtTime(.9, t); tg.gain.exponentialRampToValueAtTime(.001, t + .4);
+    thump.connect(tg).connect(ac.destination); thump.start(t); thump.stop(t + .4);
+  }
+}
+
+// ---------- Jump & zoom: three levels, panel → page → all pages ----------
+let lang = 'en', i = 0, pg = 0, mode = 'panel', towerOn = false, towerT;
+const tower = book.querySelector('.a7');
+
+function focus(el, dur) {
+  const v = $('viewport').getBoundingClientRect(), b = book.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const s0 = b.width / book.offsetWidth; // current scale, also correct mid-transition
+  const x = (r.left - b.left) / s0, y = (r.top - b.top) / s0, w = r.width / s0, h = r.height / s0;
+  const s = Math.min(v.width * .92 / w, v.height * .9 / h);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) dur = Math.min(dur, .25);
+  book.style.transitionDuration = dur + 's';
+  book.style.transform = `translate(${v.width / 2 - (x + w / 2) * s}px,${v.height / 2 - (y + h / 2) * s}px) scale(${s})`;
+}
+
+function show(dur = 1) {
+  const p = panels[i], n = +p.dataset.n;
+  panels.forEach(x => x.classList.toggle('active', x === p));
+  pages.forEach((x, k) => x.classList.toggle('active', k === pg));
+  book.classList.toggle('zoomed', mode === 'panel');
+  book.classList.toggle('overview', mode === 'book');
+  jumpBtns.forEach((btn, k) => btn.classList.toggle('on', k === i));
+  for (const m of ['panel', 'page', 'book']) $('m-' + m).classList.toggle('on', mode === m);
+  // The last panel gets a slow zoom: the big reveal.
+  focus(mode === 'panel' ? p : mode === 'page' ? pages[pg] : book, mode === 'panel' && n === 16 ? 3 : dur);
+  if (mode === 'panel' && n === 5) crash();
+  // The tower animation starts from the beginning (shapes on the grass) each time panel 8 comes into view,
+  // after the camera has arrived.
+  const on = mode === 'panel' ? n === 8 : mode === 'page' && pages[pg].contains(tower);
+  if (on && !towerOn) {
+    const anims = tower.getAnimations({ subtree: true });
+    anims.forEach(a => { a.pause(); a.currentTime = 0; });
+    clearTimeout(towerT);
+    towerT = setTimeout(() => anims.forEach(a => a.play()), dur * 1000);
+  }
+  towerOn = on;
+}
+
+const toPanel = k => { i = k; pg = pageOf(k); mode = 'panel'; show(); };
+const toPage = p => { pg = p; i = firstPanel(p); mode = 'page'; show(); };
+function next() {
+  if (mode === 'panel') i < panels.length - 1 ? toPanel(i + 1) : (mode = 'book', show());
+  else if (mode === 'page') pg < pages.length - 1 ? toPage(pg + 1) : (mode = 'book', show());
+  else toPage(pg);
+}
+function prev() {
+  if (mode === 'panel') toPanel(Math.max(i - 1, 0));
+  else if (mode === 'page') toPage(Math.max(pg - 1, 0));
+  else toPage(pg);
+}
+const zoomOut = () => { mode = mode === 'panel' ? 'page' : 'book'; show(); };
+const zoomIn = () => mode === 'book' ? toPage(pg) : toPanel(i);
+
+function setLang(l) {
+  lang = l;
+  document.documentElement.lang = l;
+  document.title = T[l].title.charAt(0) + T[l].title.slice(1).toLocaleLowerCase(l);
+  document.querySelectorAll('[data-k]').forEach(e => e.textContent = T[l][e.dataset.k]);
+  document.querySelectorAll('[data-a]').forEach(e => e.setAttribute('aria-label', T[l][e.dataset.a]));
+  $('lang').textContent = T[l].ui_lang;
+  shapeBubbles();
+}
+
+$('next').onclick = next;
+$('prev').onclick = prev;
+$('m-panel').onclick = () => toPanel(i);
+$('m-page').onclick = () => toPage(mode === 'panel' ? pageOf(i) : pg);
+$('m-book').onclick = () => { mode = 'book'; show(); };
+$('lang').onclick = () => setLang(lang === 'en' ? 'tr' : 'en');
+// Black and white site; night mode swaps the two.
+let dark = matchMedia('(prefers-color-scheme: dark)').matches;
+const SUN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4.5"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>',
+  MOON = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" fill="currentColor"/></svg>';
+const setTheme = d => { dark = d; document.documentElement.classList.toggle('night', d); $('theme').innerHTML = d ? SUN : MOON; };
+$('theme').onclick = () => setTheme(!dark);
+const about = $('about');
+$('info').onclick = () => about.showModal();
+$('close').onclick = () => about.close();
+about.onclick = e => { if (e.target === about) about.close(); }; // click outside the box closes it
+setTheme(dark);
+jumpBtns.forEach((btn, k) => btn.onclick = () => toPanel(k));
+book.onclick = e => {
+  const pa = e.target.closest('.panel'), pe = e.target.closest('.page');
+  if (mode === 'book' && pe) toPage(pages.indexOf(pe));
+  else if (mode === 'page' && pa) toPanel(panels.indexOf(pa));
+  else if (mode === 'panel' && pa) panels.indexOf(pa) === i ? next() : toPanel(panels.indexOf(pa));
+};
+book.querySelector('.snd').onclick = e => { e.stopPropagation(); crash(); };
+addEventListener('keydown', e => {
+  if (about.open) return; // the dialog handles Esc itself; don't turn pages behind it
+  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return; // let buttons handle their own keys
+  if (['ArrowRight', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); next(); }
+  else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); prev(); }
+  else if (['Escape', '-'].includes(e.key)) zoomOut();
+  else if (['Enter', '+'].includes(e.key)) zoomIn();
+  else if (e.key === 'l') setLang(lang === 'en' ? 'tr' : 'en');
+  else if (e.key === 'n') setTheme(!dark);
+  else if (e.key === 'f') toggleFull();
+});
+addEventListener('resize', () => show(0));
+
+// Reading mode: the bar hides after a moment so only the comic is on screen. Mouse to the bottom edge, a tap there,
+// or Tab into the bar brings it back.
+const bar = $('bar');
+let hideT;
+const peek = () => {
+  document.body.classList.remove('reading');
+  clearTimeout(hideT);
+  hideT = setTimeout(() => { if (!bar.matches(':hover')) document.body.classList.add('reading'); }, 2500);
+};
+addEventListener('mousemove', e => { if (e.clientY > innerHeight - 90) peek(); });
+addEventListener('touchstart', e => { if (e.touches[0].clientY > innerHeight - 90) peek(); });
+bar.addEventListener('mouseleave', peek);
+bar.addEventListener('focusin', peek);
+peek();
+const toggleFull = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+$('full').onclick = toggleFull;
+
+// Panel 16's filters (skin, moon relief, grain) are very slow to repaint on every zoom step, so it is drawn once
+// into a bitmap (2× its size, sharp when zoomed in) and the SVG then shows only that picture.
+function bakeFinalPanel() {
+  const svg = book.querySelector('.panel[data-n="16"] svg'), copy = svg.cloneNode(true), img = new Image();
+  copy.setAttribute('width', 1600); copy.setAttribute('height', 2200);
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = 1600; c.height = 2200;
+    c.getContext('2d').drawImage(img, 0, 0);
+    try { c.toBlob(b => { if (b) svg.innerHTML = `<image href="${URL.createObjectURL(b)}" width="800" height="1100"/>`; }); }
+    catch (e) { /* browser refused to export the canvas: keep the live SVG */ }
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+}
+
+setLang('en');
+show(0);
+setTimeout(bakeFinalPanel, 200);
+
+// Panel 1 sets up the whole story in looks. Circle stares at the moon. Triangle looks at Circle, then follows its look
+// up to the moon: it learns its want from Circle. Square calmly looks around: it sees everything and wants nothing.
+// Everyone blinks at random moments. (Small and slow, so it also runs with "reduce motion".)
+{
+  const [sqG, triG, cirG] = book.querySelectorAll('.panel[data-n="1"] svg > g');
+  const look = (g, dx, dy) => g.querySelectorAll('.pupil').forEach(p => p.style.transform = `translate(${dx}px, ${dy}px)`);
+  for (const g of [sqG, triG, cirG]) {
+    const blink = () => {
+      g.classList.add('blink');
+      setTimeout(() => g.classList.remove('blink'), 140);
+      setTimeout(blink, 1500 + Math.random() * 4500);
+    };
+    setTimeout(blink, Math.random() * 3000);
+  }
+  const lookAround = () => { look(sqG, (Math.random() - .5) * 3.6, (Math.random() - .5) * 2.8); setTimeout(lookAround, 900 + Math.random() * 2000); };
+  let up = false; // Triangle: Circle → moon → Circle …
+  const follow = () => { up = !up; look(triG, up ? -.2 : 0, up ? -1 : 0); setTimeout(follow, up ? 2600 : 1600 + Math.random() * 1200); };
+  setTimeout(lookAround, 600);
+  setTimeout(follow, 1800);
+}
+document.fonts.ready.then(shapeBubbles); // the web font changes the text size
+</script>
+</body>
+</html>
